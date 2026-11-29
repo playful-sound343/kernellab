@@ -2,10 +2,12 @@ services:
   app:
     build: .
     ports:
-      - "8000:8000"
+      - "${PORT:-8000}:8000"
     environment:
       KERNELLAB_DB: /data/kernellab.db
     volumes:
       - kernellab-data:/data
+    restart: unless-stopped
+
 volumes:
   kernellab-data:

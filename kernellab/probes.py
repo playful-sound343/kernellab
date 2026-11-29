@@ -1,39 +1,24 @@
+"""Process snapshots. Inside Docker this sees only the container; use the PowerShell script for the host."""
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any
 
 
-class SystemProbe(ABC):
-    @abstractmethod
-    def snapshot(self) -> list[dict[str, Any]]: ...
+def capture_processes() -> list[dict[str, Any]]:
+    import psutil
+
+    processes = []
+    for p in psutil.process_iter(["pid", "name", "cpu_times", "memory_info"]):
+        cpu, mem = p.info["cpu_times"], p.info["memory_info"]
+        processes.append({
+            "pid": str(p.info["pid"]),
+            "name": p.info["name"] or "",
+            "cpu_seconds": round(cpu.user + cpu.system, 3) if cpu else 0.0,
+            "rss_bytes": mem.rss if mem else 0,
+        })
+    return processes
 
 
-class PsutilProbe(SystemProbe):
-    def snapshot(self) -> list[dict[str, Any]]:
-        import psutil
-        return [{"pid": p.info["pid"], "name": p.info["name"], "memory": p.info["memory_info"].rss if p.info["memory_info"] else 0}
-                for p in psutil.process_iter(["pid", "name", "memory_info"])]
-
-
-class WindowsProbe(PsutilProbe):
-    """Host-only extension point. Containers retain the portable psutil behavior."""
-    def snapshot(self) -> list[dict[str, Any]]:
-        processes = super().snapshot()
-        try:
-            import win32api  # type: ignore[import-not-found]
-            for process in processes: process["windows"] = True
-            _ = win32api.GetVersionEx()
-        except ImportError:
-            for process in processes: process["windows"] = False
-        return processes
-
-
-class FakeProbe(SystemProbe):
-    def __init__(self, processes: list[dict[str, Any]] | None = None): self.processes = processes or [{"pid": 1, "name": "init", "memory": 1024}]
-    def snapshot(self) -> list[dict[str, Any]]: return self.processes
-
-
-def stamped_snapshot(probe: SystemProbe) -> dict[str, Any]:
-    return {"taken_at": datetime.now(timezone.utc).isoformat(), "source": probe.__class__.__name__, "processes": probe.snapshot()}
+def snapshot(source: str = "psutil") -> dict[str, Any]:
+    return {"taken_at": datetime.now(timezone.utc).isoformat(), "source": source, "processes": capture_processes()}

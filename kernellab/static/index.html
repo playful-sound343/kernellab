@@ -1,6 +1,55 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KernelLab</title><link rel="stylesheet" href="/static/style.css"><script src="https://cdn.jsdelivr.net/npm/chart.js"></script></head>
-<body><main><header><p class="eyebrow">OS ALGORITHM LAB</p><h1>KernelLab</h1><p>Run reproducible operating-system experiments, then compare the recorded results.</p></header>
-<section class="panel"><h2>Experiment runner</h2><div class="controls"><label>Module <select id="module"></select></label><label>Algorithm <select id="algorithm"></select></label><button id="run">Run workload</button></div><label class="workload-label">Workload JSON <textarea id="params" spellcheck="false"></textarea></label><pre id="output">Choose an experiment, review the workload, and run it.</pre></section>
-<section class="grid"><div class="panel"><h2>Metrics</h2><canvas id="metrics"></canvas></div><div class="panel"><h2>Stored history</h2><div id="history">Loading...</div></div></section>
-</main><script src="/static/app.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KernelLab</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">OS ALGORITHM LAB</p>
+    <h1>KernelLab</h1>
+    <p class="lead">Run an operating-system algorithm on a workload, then rank every algorithm you have run on that
+      same workload. API docs: <a href="/docs">/docs</a></p>
+  </header>
+
+  <section class="panel">
+    <h2>Experiment</h2>
+    <div class="controls">
+      <label>Module <select id="module"></select></label>
+      <label>Algorithm <select id="algorithm"></select></label>
+      <button id="run">Run</button>
+      <button id="run-all" class="secondary" title="Run every algorithm in this module on the workload below">Run all &amp; compare</button>
+    </div>
+    <label class="workload-label">Workload (JSON)
+      <textarea id="params" spellcheck="false"></textarea>
+    </label>
+    <p id="error" class="error" role="alert"></p>
+  </section>
+
+  <section class="grid">
+    <div class="panel">
+      <h2>Result <span id="result-title" class="muted"></span></h2>
+      <div id="metrics" class="muted">Run an algorithm to see its metrics.</div>
+      <details id="details-box" hidden>
+        <summary>Details and event trace</summary>
+        <pre id="details"></pre>
+      </details>
+    </div>
+    <div class="panel">
+      <h2>Ranking on this workload</h2>
+      <label class="inline" id="metric-label" hidden>Metric <select id="metric"></select></label>
+      <div id="ranking" class="muted">Run two or more algorithms on the same workload to compare them.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Stored runs</h2>
+    <div id="history" class="muted">Loading…</div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kernellab"
-version = "1.0.0"
-description = "A pure-Python operating-systems simulator with a FastAPI dashboard and SQLite experiment history."
+version = "1.1.0"
+description = "Deterministic operating-system algorithm simulator with a FastAPI dashboard and SQLite experiment history."
 readme = "README.md"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
@@ -15,6 +15,9 @@ dependencies = [
   "psutil==6.1.1",
   "uvicorn[standard]==0.34.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/playful-sound343/kernellab"
 
 [project.optional-dependencies]
 dev = ["httpx==0.28.1", "pytest==8.3.4"]

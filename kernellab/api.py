@@ -9,67 +9,98 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import __version__, kernel, probes
 from .database import RunStore
-from .kernel import Kernel
-from .probes import FakeProbe, PsutilProbe, stamped_snapshot
 
-app = FastAPI(title="KernelLab", version="1.0.0")
-app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
-store, kernel = RunStore(os.getenv("KERNELLAB_DB", "data/kernellab.db")), Kernel()
+STATIC = Path(__file__).parent / "static"
 
 
 class RunRequest(BaseModel):
-    module: str
-    algorithm: str
+    module: str = Field(examples=["cpu"])
+    algorithm: str = Field(examples=["round_robin"])
     params: dict[str, Any] = Field(default_factory=dict)
     seed: int | None = None
 
 
+class ProcessSample(BaseModel):
+    pid: str | int
+    name: str = ""
+    cpu_seconds: float = Field(0, ge=0)
+    rss_bytes: int = Field(0, ge=0)
+
+
 class SnapshotImport(BaseModel):
     taken_at: str
-    source: str
-    processes: list[dict[str, Any]]
+    source: str = Field(max_length=100)
+    processes: list[ProcessSample] = Field(max_length=100_000)
 
 
-@app.get("/")
-def dashboard() -> FileResponse: return FileResponse(Path(__file__).parent / "static" / "index.html")
+def create_app(db_path: str | Path | None = None) -> FastAPI:
+    store = RunStore(db_path or os.getenv("KERNELLAB_DB", "data/kernellab.db"))
+    app = FastAPI(title="KernelLab", version=__version__,
+                  description="Run operating-system algorithms on a workload, store every run in SQLite, "
+                              "and rank algorithms on the same workload.")
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/health", tags=["ops"])
+    def health() -> dict[str, str]:
+        store.ping()
+        return {"status": "ok"}
+
+    @app.get("/algorithms", tags=["experiments"], summary="Modules, algorithms and their default workloads")
+    def algorithms() -> list[dict[str, Any]]:
+        return kernel.catalog()
+
+    @app.post("/run", tags=["experiments"], summary="Run an algorithm and store the result")
+    def run(request: RunRequest) -> dict[str, Any]:
+        try:
+            result = kernel.run(request.module, request.algorithm, request.params)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        run_id, workload_id = store.save(request.module, request.params, result, request.seed)
+        return {"run_id": run_id, "workload_id": workload_id, **result.serializable()}
+
+    @app.get("/history", tags=["experiments"], summary="Stored runs, newest first")
+    def history(module: str | None = None, algorithm: str | None = None,
+                limit: int = Query(50, ge=1, le=250)) -> list[dict[str, Any]]:
+        return store.history(module, algorithm, limit)
+
+    @app.get("/runs/{run_id}/events", tags=["experiments"], summary="Event trace of one run")
+    def run_events(run_id: int) -> list[dict[str, Any]]:
+        return store.run_events(run_id)
+
+    @app.get("/compare", tags=["experiments"],
+             summary="Rank algorithms on one workload (default: the module's latest)")
+    def compare(module: str, metric: str = "avg_waiting_time", workload_id: int | None = None) -> list[dict[str, Any]]:
+        return store.compare(module, metric, workload_id)
+
+    @app.get("/stats", tags=["experiments"], summary="Average of each metric per algorithm, ranked")
+    def stats(module: str | None = None) -> list[dict[str, Any]]:
+        return store.stats(module)
+
+    @app.get("/snapshots", tags=["snapshots"])
+    def list_snapshots(limit: int = Query(50, ge=1, le=250)) -> list[dict[str, Any]]:
+        return store.snapshots(limit)
+
+    @app.post("/snapshots/import", tags=["snapshots"],
+              summary="Store a host snapshot from scripts/capture_windows_snapshot.ps1")
+    def import_snapshot(body: SnapshotImport) -> dict[str, Any]:
+        processes = [p.model_dump() for p in body.processes]
+        snapshot_id = store.save_snapshot(body.taken_at, body.source, processes)
+        return {"snapshot_id": snapshot_id, "process_count": len(processes)}
+
+    @app.post("/snapshots/capture", tags=["snapshots"],
+              summary="Capture processes visible to the server (only the container's, under Docker)")
+    def capture_snapshot() -> dict[str, Any]:
+        snap = probes.snapshot()
+        snapshot_id = store.save_snapshot(snap["taken_at"], snap["source"], snap["processes"])
+        return {"snapshot_id": snapshot_id, "process_count": len(snap["processes"])}
+
+    return app
 
 
-@app.post("/run")
-def run(request: RunRequest) -> dict[str, Any]:
-    try:
-        result = kernel.run(request.module, request.algorithm, request.params)
-        run_id = store.save(request.module, request.params, result, request.seed)
-        return {"run_id": run_id, **result.serializable()}
-    except (KeyError, TypeError, ValueError) as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-
-
-@app.get("/history")
-def history(module: str | None = None, algorithm: str | None = None, limit: int = Query(50, ge=1, le=250)) -> list[dict[str, Any]]:
-    return store.history(module, algorithm, limit)
-
-
-@app.get("/compare")
-def compare(module: str, metric: str = "avg_waiting_time", workload_id: int | None = None) -> list[dict[str, Any]]:
-    return store.compare(module, metric, workload_id)
-
-
-@app.get("/stats")
-def stats() -> list[dict[str, Any]]: return store.stats()
-
-
-@app.post("/snapshots/import")
-def import_snapshot(snapshot: SnapshotImport) -> dict[str, Any]:
-    """Persist a Windows-host snapshot uploaded from outside the Linux container."""
-    captured = snapshot.model_dump()
-    return {"snapshot_id": store.save_snapshot(captured), "process_count": len(snapshot.processes), **captured}
-
-
-@app.post("/snapshots/{source}")
-def snapshot(source: str) -> dict[str, Any]:
-    if source == "psutil": probe = PsutilProbe()
-    elif source == "fake": probe = FakeProbe()
-    else: raise HTTPException(status_code=422, detail="source must be fake or psutil")
-    captured = stamped_snapshot(probe)
-    return {"snapshot_id": store.save_snapshot(captured), **captured}
+app = create_app()

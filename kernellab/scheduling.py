@@ -1,13 +1,12 @@
+"""CPU scheduling: FCFS, SJF, Priority (non-preemptive), SRTF and Round Robin."""
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from collections import deque
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from heapq import heappop, heappush
-from typing import Iterable
 
-from .events import EventBus
-from .models import Process, SimulationResult
+from .models import EventLog, Process, SimulationResult
 
 
 @dataclass
@@ -18,120 +17,136 @@ class _State:
     finish: int | None = None
 
 
-class Scheduler(ABC):
-    name: str
-
-    @abstractmethod
-    def run(self, processes: Iterable[Process], quantum: int = 2) -> SimulationResult: ...
-
-    @staticmethod
-    def _finish(name: str, states: list[_State], bus: EventBus) -> SimulationResult:
-        metrics: dict[str, float] = {}
-        waiting, turnaround, response = [], [], []
-        rows = []
-        for state in states:
-            assert state.finish is not None and state.first_start is not None
-            p = state.process
-            tat = state.finish - p.arrival
-            wait = tat - p.burst
-            resp = state.first_start - p.arrival
-            waiting.append(wait); turnaround.append(tat); response.append(resp)
-            rows.append({"pid": p.pid, "arrival": p.arrival, "finish": state.finish,
-                         "waiting": wait, "turnaround": tat, "response": resp})
-        metrics.update(avg_waiting_time=sum(waiting) / len(states),
-                       avg_turnaround_time=sum(turnaround) / len(states),
-                       avg_response_time=sum(response) / len(states),
-                       makespan=max(s.finish or 0 for s in states),
-                       throughput=len(states) / max(1, max(s.finish or 0 for s in states)))
-        return SimulationResult("cpu", name, metrics, bus.events, {"processes": rows})
+def _prepare(processes: Iterable[Process]) -> list[_State]:
+    ordered = sorted(processes, key=lambda p: (p.arrival, p.pid))
+    if not ordered:
+        raise ValueError("at least one process is required")
+    if len({p.pid for p in ordered}) != len(ordered):
+        raise ValueError("process ids must be unique")
+    return [_State(p, p.burst) for p in ordered]
 
 
-class FCFSScheduler(Scheduler):
-    name = "fcfs"
-    def run(self, processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
-        states = [_State(p, p.burst) for p in sorted(processes, key=lambda p: (p.arrival, p.pid))]
-        if not states: raise ValueError("at least one process is required")
-        bus, now = EventBus(), 0
-        for s in states:
-            now = max(now, s.process.arrival); s.first_start = now
-            bus.emit(now, "dispatch", pid=s.process.pid)
-            now += s.remaining; s.remaining = 0; s.finish = now
-            bus.emit(now, "complete", pid=s.process.pid)
-        return self._finish(self.name, states, bus)
+def _result(name: str, states: list[_State], log: EventLog) -> SimulationResult:
+    rows = []
+    for s in states:
+        p = s.process
+        turnaround = s.finish - p.arrival
+        rows.append({"pid": p.pid, "arrival": p.arrival, "burst": p.burst, "start": s.first_start,
+                     "finish": s.finish, "waiting": turnaround - p.burst, "turnaround": turnaround,
+                     "response": s.first_start - p.arrival})
+    n = len(rows)
+    makespan = max(r["finish"] for r in rows)
+    metrics = {
+        "avg_waiting_time": sum(r["waiting"] for r in rows) / n,
+        "avg_turnaround_time": sum(r["turnaround"] for r in rows) / n,
+        "avg_response_time": sum(r["response"] for r in rows) / n,
+        "makespan": makespan,
+        "throughput": n / max(1, makespan),
+    }
+    return SimulationResult("cpu", name, metrics, log.events, {"processes": rows})
 
 
-class SJFNonPreemptiveScheduler(FCFSScheduler):
-    name = "sjf"
-    def run(self, processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
-        incoming = sorted(processes, key=lambda p: (p.arrival, p.pid))
-        if not incoming: raise ValueError("at least one process is required")
-        states = [_State(p, p.burst) for p in incoming]; ready: list[tuple[int, str, _State]] = []
-        bus, now, i = EventBus(), 0, 0
-        while i < len(states) or ready:
-            if not ready: now = max(now, states[i].process.arrival)
-            while i < len(states) and states[i].process.arrival <= now:
-                s = states[i]; heappush(ready, (s.remaining, s.process.pid, s)); i += 1
-            _, _, s = heappop(ready); s.first_start = now; bus.emit(now, "dispatch", pid=s.process.pid)
-            now += s.remaining; s.remaining = 0; s.finish = now; bus.emit(now, "complete", pid=s.process.pid)
-        return self._finish(self.name, states, bus)
+def _non_preemptive(name: str, processes: Iterable[Process], key: Callable[[Process], tuple]) -> SimulationResult:
+    """Run each chosen process to completion; `key` picks the next one from the ready set."""
+    states = _prepare(processes)
+    ready: list[tuple[tuple, str, _State]] = []
+    log, now, i = EventLog(), 0, 0
+    while i < len(states) or ready:
+        if not ready:
+            now = max(now, states[i].process.arrival)
+        while i < len(states) and states[i].process.arrival <= now:
+            s = states[i]
+            heappush(ready, (key(s.process), s.process.pid, s))
+            i += 1
+        _, _, s = heappop(ready)
+        s.first_start = now
+        log.emit(now, "dispatch", pid=s.process.pid)
+        now += s.remaining
+        s.remaining, s.finish = 0, now
+        log.emit(now, "complete", pid=s.process.pid)
+    return _result(name, states, log)
 
 
-class SRTFScheduler(Scheduler):
-    name = "srtf"
-    def run(self, processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
-        incoming = sorted(processes, key=lambda p: (p.arrival, p.pid))
-        if not incoming: raise ValueError("at least one process is required")
-        states = [_State(p, p.burst) for p in incoming]; ready: list[tuple[int, str, _State]] = []
-        bus, now, i = EventBus(), 0, 0
-        while i < len(states) or ready:
-            if not ready: now = max(now, states[i].process.arrival)
-            while i < len(states) and states[i].process.arrival <= now:
-                s = states[i]; heappush(ready, (s.remaining, s.process.pid, s)); i += 1
-            _, _, s = heappop(ready)
-            if s.first_start is None: s.first_start = now
-            bus.emit(now, "dispatch", pid=s.process.pid)
-            next_arrival = states[i].process.arrival if i < len(states) else float("inf")
-            duration = min(s.remaining, next_arrival - now); now += int(duration); s.remaining -= int(duration)
-            while i < len(states) and states[i].process.arrival <= now:
-                x = states[i]; heappush(ready, (x.remaining, x.process.pid, x)); i += 1
-            if s.remaining: heappush(ready, (s.remaining, s.process.pid, s))
-            else: s.finish = now; bus.emit(now, "complete", pid=s.process.pid)
-        return self._finish(self.name, states, bus)
+def fcfs(processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
+    return _non_preemptive("fcfs", processes, key=lambda p: (p.arrival,))
 
 
-class RoundRobinScheduler(Scheduler):
-    name = "round_robin"
-    def run(self, processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
-        if quantum <= 0: raise ValueError("quantum must be positive")
-        incoming = sorted(processes, key=lambda p: (p.arrival, p.pid))
-        if not incoming: raise ValueError("at least one process is required")
-        states = [_State(p, p.burst) for p in incoming]; ready: deque[_State] = deque(); bus = EventBus(); now = i = 0
-        while i < len(states) or ready:
-            if not ready: now = max(now, states[i].process.arrival)
-            while i < len(states) and states[i].process.arrival <= now: ready.append(states[i]); i += 1
-            s = ready.popleft(); s.first_start = s.first_start if s.first_start is not None else now
-            run_for = min(quantum, s.remaining); bus.emit(now, "dispatch", pid=s.process.pid, slice=run_for)
-            now += run_for; s.remaining -= run_for
-            while i < len(states) and states[i].process.arrival <= now: ready.append(states[i]); i += 1
-            if s.remaining: ready.append(s)
-            else: s.finish = now; bus.emit(now, "complete", pid=s.process.pid)
-        return self._finish(self.name, states, bus)
+def sjf(processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
+    return _non_preemptive("sjf", processes, key=lambda p: (p.burst,))
 
 
-class PriorityScheduler(SJFNonPreemptiveScheduler):
-    name = "priority"
-    def run(self, processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
-        incoming = sorted(processes, key=lambda p: (p.arrival, p.pid))
-        if not incoming: raise ValueError("at least one process is required")
-        states = [_State(p, p.burst) for p in incoming]; ready: list[tuple[int, int, str, _State]] = []
-        bus, now, i = EventBus(), 0, 0
-        while i < len(states) or ready:
-            if not ready: now = max(now, states[i].process.arrival)
-            while i < len(states) and states[i].process.arrival <= now:
-                s = states[i]; heappush(ready, (s.process.priority, s.process.arrival, s.process.pid, s)); i += 1
-            _, _, _, s = heappop(ready); s.first_start = now; bus.emit(now, "dispatch", pid=s.process.pid)
-            now += s.remaining; s.remaining = 0; s.finish = now; bus.emit(now, "complete", pid=s.process.pid)
-        return self._finish(self.name, states, bus)
+def priority(processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
+    return _non_preemptive("priority", processes, key=lambda p: (p.priority, p.arrival))
 
 
-SCHEDULERS = {x.name: x for x in (FCFSScheduler, SJFNonPreemptiveScheduler, SRTFScheduler, RoundRobinScheduler, PriorityScheduler)}
+def srtf(processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
+    """Preemptive SJF: re-evaluate the shortest remaining time whenever a process arrives."""
+    states = _prepare(processes)
+    ready: list[tuple[int, str, _State]] = []
+    log, now, i = EventLog(), 0, 0
+
+    def admit() -> None:
+        nonlocal i
+        while i < len(states) and states[i].process.arrival <= now:
+            s = states[i]
+            heappush(ready, (s.remaining, s.process.pid, s))
+            i += 1
+
+    while i < len(states) or ready:
+        if not ready:
+            now = max(now, states[i].process.arrival)
+        admit()
+        _, _, s = heappop(ready)
+        if s.first_start is None:
+            s.first_start = now
+        log.emit(now, "dispatch", pid=s.process.pid)
+        next_arrival = states[i].process.arrival if i < len(states) else None
+        run_for = s.remaining if next_arrival is None else min(s.remaining, next_arrival - now)
+        now += run_for
+        s.remaining -= run_for
+        admit()
+        if s.remaining:
+            heappush(ready, (s.remaining, s.process.pid, s))
+        else:
+            s.finish = now
+            log.emit(now, "complete", pid=s.process.pid)
+    return _result("srtf", states, log)
+
+
+def round_robin(processes: Iterable[Process], quantum: int = 2) -> SimulationResult:
+    """Time slices of `quantum`; processes arriving during a slice queue ahead of the preempted one."""
+    if quantum <= 0:
+        raise ValueError("quantum must be positive")
+    states = _prepare(processes)
+    ready: deque[_State] = deque()
+    log, now, i = EventLog(), 0, 0
+
+    def admit() -> None:
+        nonlocal i
+        while i < len(states) and states[i].process.arrival <= now:
+            ready.append(states[i])
+            i += 1
+
+    while i < len(states) or ready:
+        if not ready:
+            now = max(now, states[i].process.arrival)
+        admit()
+        s = ready.popleft()
+        if s.first_start is None:
+            s.first_start = now
+        run_for = min(quantum, s.remaining)
+        log.emit(now, "dispatch", pid=s.process.pid, slice=run_for)
+        now += run_for
+        s.remaining -= run_for
+        admit()
+        if s.remaining:
+            ready.append(s)
+        else:
+            s.finish = now
+            log.emit(now, "complete", pid=s.process.pid)
+    return _result("round_robin", states, log)
+
+
+SCHEDULERS: dict[str, Callable[[Iterable[Process], int], SimulationResult]] = {
+    "fcfs": fcfs, "sjf": sjf, "srtf": srtf, "round_robin": round_robin, "priority": priority,
+}

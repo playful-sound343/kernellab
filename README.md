@@ -1,180 +1,170 @@
 # KernelLab
 
-KernelLab is a pure-Python operating-systems simulator with a FastAPI dashboard. It runs reproducible CPU scheduling, memory, virtual-memory, deadlock, and synchronization experiments; stores every run in SQLite; and ranks algorithms on the same workload.
+[![tests](https://github.com/playful-sound343/kernellab/actions/workflows/tests.yml/badge.svg)](https://github.com/playful-sound343/kernellab/actions/workflows/tests.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-It is a portfolio-ready systems project with a non-root Docker image, persisted experiment history, raw SQL analytics, a Windows host-process capture workflow, automated tests, and GitHub Actions CI.
+A deterministic operating-systems simulator with a FastAPI dashboard. Run CPU scheduling, memory allocation, page replacement, deadlock and synchronization algorithms on a workload. Every run is stored in SQLite, so you can rank all the algorithms you have tried on the same workload.
 
-<p align="center">
-  <img src="kernel_lab.png" alt="KernelLab architecture: dashboard to FastAPI to kernel dispatcher to algorithm engines, with results saved in SQLite" width="760">
-</p>
+![KernelLab architecture](docs/architecture.svg)
 
-<p align="center"><em>One experiment: the dashboard posts a workload, the kernel dispatches it to an algorithm engine, and the result is saved in SQLite for comparison.</em></p>
+## Algorithms
 
-## Features
+| Module | Algorithms | Metrics (better ↓ lower / ↑ higher) |
+| --- | --- | --- |
+| `cpu` | FCFS, SJF, SRTF, Round Robin, Priority | avg waiting ↓, turnaround ↓, response ↓, makespan ↓, throughput ↑ |
+| `memory` | First Fit, Best Fit, Worst Fit, Buddy | utilization ↑, failure rate ↓, external ↓ and internal ↓ fragmentation |
+| `vm` | FIFO, LRU, Clock, Optimal | page faults ↓, hit ratio ↑ |
+| `deadlock` | Wait-for graph (DFS cycle detection), Banker's algorithm | deadlocked, safe ↑, safe sequence |
+| `sync` | Bounded buffer, dining philosophers (naive vs ordered forks), shared counter (unlocked vs locked) | blocked operations, deadlocks ↓, lost updates ↓ |
 
-- **OS algorithms:** CPU scheduling, contiguous and buddy allocation, page replacement, deadlock detection and avoidance, and synchronization.
-- **Backend:** FastAPI routes, SQLite persistence, workload-aware comparison, SQL aggregation, and window-function ranks.
-- **Dashboard:** select a module and algorithm, edit workload JSON, run experiments, and inspect stored history.
-- **Deployment:** Docker Compose with a persistent named volume and a non-root application user.
-- **Host workload capture:** PowerShell script captures real Windows process data and derives simulation inputs.
+Each run returns its metrics, a tick-by-tick event trace and algorithm-specific details: per-process timings, placements, final frames, the safe sequence, or the deadlock state.
+
+The synchronization labs are step simulations, not real threads, so they give the same result every run:
+- **Dining philosophers:** with *naive* forks, everyone picks up their left fork and the run deadlocks on tick 2. The trace shows who holds what. With *ordered* forks the circular wait is broken and every philosopher eats.
+- **Shared counter:** each increment is LOAD → ADD → STORE under a round-robin scheduler. Without a lock, a time slice that splits that sequence loses updates (2 workers × 3 increments with quantum 1 → 3 lost). With a lock, none are lost.
 
 ## Quick start
 
-### Docker (recommended)
+**Docker**
 
-```powershell
+```bash
 docker compose up --build
 ```
 
-Open [http://localhost:8000](http://localhost:8000). Docker keeps the SQLite database in a named volume, so runs survive restarts.
+Open http://localhost:8000. Runs are kept in a named volume, so they survive restarts.
 
-### Local development
+**Local** (Python 3.11+)
 
-Requires Python 3.11+.
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
 uvicorn kernellab.api:app --reload
 ```
 
-## Algorithms and metrics
-
-| Module | Algorithms | Recorded metrics |
-|---|---|---|
-| CPU scheduling | FCFS, SJF, SRTF, Round Robin, Priority | average waiting, turnaround, response, makespan, throughput |
-| Memory allocation | First Fit, Best Fit, Worst Fit, Buddy | utilization, failure rate, internal and external fragmentation |
-| Virtual memory | FIFO, LRU, Clock, Optimal | page faults, hit ratio |
-| Deadlock | Wait-for graph DFS, Banker's algorithm | detected cycle, safe sequence |
-| Synchronization | producer-consumer, ordered dining philosophers, protected thread counter | blocked operations, deadlocks, lost updates |
-
-## Architecture
-
-```text
-Browser dashboard
-       |
-FastAPI: /run, /history, /compare, /stats, /snapshots
-       |
-Kernel dispatcher --> CPU / memory / VM / deadlock / synchronization
-       |                              |
-       +-------- SimulationResult <---+---- events and metrics
-       |
-SQLite: workloads, runs, metrics, events, snapshots
-```
-
-`SimulationResult` carries the module, algorithm, metrics, event trace, and module-specific details. `RunStore` persists the result as a workload plus associated runs, metrics, and events. Identical JSON workloads reuse a `workload_id`, making comparisons fair.
+In the dashboard, pick a module and algorithm, edit the workload JSON and press **Run**. **Run all & compare** runs every algorithm in the module on the same workload and ranks them by the metric you choose.
 
 ## API
 
-Interactive API documentation: [http://localhost:8000/docs](http://localhost:8000/docs)
+Interactive docs: http://localhost:8000/docs
 
-| Route | Purpose |
-|---|---|
-| `POST /run` | Execute an algorithm and persist workload, metrics, and events |
-| `GET /history` | List runs; supports `module`, `algorithm`, and `limit` filters |
-| `GET /compare` | Rank algorithms by `module`, `metric`, and optional `workload_id` |
-| `GET /stats` | Aggregate recorded metrics by module and algorithm |
-| `POST /snapshots/import` | Store a Windows host snapshot produced by the provided script |
-| `POST /snapshots/{psutil|fake}` | Capture a portable probe snapshot from the app environment |
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/run` | Run `{module, algorithm, params}`; stores the run and returns metrics, events, `run_id`, `workload_id` |
+| `GET` | `/algorithms` | Modules, algorithms and a default workload for each |
+| `GET` | `/compare?module=&metric=[&workload_id=]` | Rank algorithms on one workload (default: the module's most recent) |
+| `GET` | `/stats[?module=]` | Average of every metric per algorithm across all runs, ranked |
+| `GET` | `/history[?module=&algorithm=&limit=]` | Stored runs, newest first |
+| `GET` | `/runs/{id}/events` | Event trace of a run |
+| `GET` · `POST` | `/snapshots` · `/snapshots/import` · `/snapshots/capture` | List, import or capture process snapshots |
+| `GET` | `/health` | Liveness and database check |
 
-### Run a sample workload
-
-```powershell
-$body = Get-Content .\examples\cpu_round_robin.json -Raw
-Invoke-RestMethod -Uri "http://localhost:8000/run" -Method Post `
-  -ContentType "application/json" -Body $body
+```bash
+curl -X POST localhost:8000/run -H "Content-Type: application/json" --data @examples/cpu_round_robin.json
+curl "localhost:8000/compare?module=cpu&metric=avg_waiting_time"
 ```
 
-Ready-to-send request bodies are in [`examples/`](examples). Run several algorithms using the same request body, look up their common workload ID with `/history`, then compare them:
+Ready-to-send request bodies are in [`examples/`](examples). Invalid input (unknown algorithm, missing or negative parameters) returns `422` with a message and is not stored.
 
-```text
-http://localhost:8000/compare?module=cpu&metric=avg_waiting_time&workload_id=21
-http://localhost:8000/compare?module=memory&metric=external_fragmentation&workload_id=20
+**How comparisons stay fair.**
+- Runs with identical `(module, params)` share one `workload_id`, enforced by a unique index.
+- `/compare` ranks each algorithm's latest run on a single workload.
+- Ranking follows each metric's direction, so the highest utilization or hit ratio ranks first and the lowest waiting time does too.
+- Ties share a rank.
+
+## Results on a real host workload
+
+[`examples/host_workload.json`](examples/host_workload.json) was derived from 449 processes captured on a Windows machine by [`scripts/capture_windows_snapshot.ps1`](scripts/capture_windows_snapshot.ps1):
+- **CPU bursts** are a log scale of each process's CPU time.
+- **Memory requests** are its working set in 16 MiB units.
+
+Reproduce the tables with:
+
+```bash
+python -m kernellab.benchmark examples/host_workload.json
 ```
 
-For CPU time and memory fragmentation/failure metrics, lower rank is better. `rank = 1` may be shared when values tie.
+| CPU (quantum 4) | Avg waiting | Avg response |
+| --- | ---: | ---: |
+| FCFS | 3356.3 | 3356.3 |
+| SJF | **1035.5** | 1035.5 |
+| SRTF | **1035.5** | 1035.5 |
+| Round Robin | 2092.4 | **554.9** |
+| Priority | 3145.5 | 3145.5 |
 
-## Database and SQL
+| Memory (449 requests, 12 holes) | Utilization | External fragmentation |
+| --- | ---: | ---: |
+| First Fit | 47.5% | **58.8%** |
+| Best Fit | 47.5% | **58.8%** |
+| Worst Fit | 47.5% | 88.7% |
+
+SJF and SRTF cut average waiting time by 69% compared with FCFS; Round Robin gives the best response time. On this workload First Fit and Best Fit leave the same free space, and Worst Fit breaks it into many more pieces.
+
+The process data is real. The burst lengths and hole layout are explicit normalisations, not claims about how Windows schedules or allocates memory.
+
+## Database
 
 ```text
-workloads (id, seed, kind, params_json, created_at)
-    1 ---- * runs (id, workload_id, module, algorithm, created_at)
-                 1 ---- * metrics (metric_name, value)
-                 1 ---- * events (tick, event_type, payload_json)
-
+workloads (id, seed, kind, params_json, created_at)     unique (kind, params_json)
+    1 ── * runs (id, workload_id, module, algorithm, created_at)
+               1 ── * metrics (run_id, metric_name, value)   unique (run_id, metric_name)
+               1 ── * events  (run_id, tick, event_type, payload_json)
 snapshots (id, taken_at, source, process_json)
 ```
 
-Indexes exist on `(workload_id, module)` and `(run_id, metric_name)`. Reusable joins, aggregation, and window-function examples are in [`sql/analytics.sql`](sql/analytics.sql).
+The comparison and statistics endpoints are plain SQL with window functions (`RANK() OVER`). History reads each run's metrics with `json_group_object` in a single query. [`sql/analytics.sql`](sql/analytics.sql) has more examples to run against `data/kernellab.db`: best algorithm per workload, gap to best, event volume, and `EXPLAIN QUERY PLAN`.
 
-```sql
-EXPLAIN QUERY PLAN
-SELECT * FROM runs WHERE workload_id = 1 AND module = 'cpu';
-```
+## Capturing a Windows host
 
-## Real Windows host experiment
-
-Containers can see only their own processes. Capture real Windows processes from a second PowerShell window on the host:
+Inside Docker the app sees only its own container's processes. To use real host processes, run the script on Windows and import the result:
 
 ```powershell
-$project = "C:\path\to\KernelLab"
-Set-Location $project
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\capture_windows_snapshot.ps1 -OutputDirectory .\work
-
-$snapshot = Get-Content .\work\windows-snapshot.json -Raw
-Invoke-RestMethod -Uri "http://localhost:8000/snapshots/import" -Method Post `
-  -ContentType "application/json" -Body $snapshot
+Invoke-RestMethod -Uri http://localhost:8000/snapshots/import -Method Post `
+  -ContentType "application/json" -Body (Get-Content .\work\windows-snapshot.json -Raw)
 ```
 
-The script writes ignored local files:
-
-- `work/windows-snapshot.json`: raw PID, process name, CPU time, and RSS data.
-- `work/windows-derived-workloads.json`: normalized CPU and memory workloads.
-
-On a captured 449-process Windows workload and a deliberately fragmented simulated heap, Best Fit reduced external fragmentation from 79.4% to 58.8% versus First Fit. On the host-derived CPU workload, SJF and SRTF reduced average waiting time 69.1% versus FCFS.
-
-The host process data is real. Memory-hole layout and CPU burst duration are explicit simulation normalizations, not claims about Windows kernel scheduling or physical allocation.
+The script writes two files to `work/`, which git ignores:
+- **`windows-snapshot.json`:** PID, name, CPU time and RSS for each process.
+- **`windows-derived-workloads.json`:** CPU and memory workloads in the same format as `examples/host_workload.json`.
 
 ## Tests
 
-```powershell
-# Local
+```bash
 pytest -q
-
-# Inside the running container
-docker compose exec app pytest -q
 ```
 
-The test suite covers hand-computed scheduling metrics, FIFO Belady's anomaly, Banker's safety, wait-for cycles, allocation placement and failures, synchronization safety, SQLite comparison/ranking, and API integration.
+49 tests cover:
+- **Hand-computed and textbook cases:** FCFS, SJF, SRTF and Round Robin timelines; Silberschatz's allocation and page-reference examples (FIFO 15 / LRU 12 / OPT 9 faults); Belady's anomaly; Banker's safe and unsafe states.
+- **Synchronization:** the deadlocking and deadlock-free philosophers, and lost updates with and without a lock.
+- **API and storage:** input validation, direction-aware ranking, and upgrading a database created by version 1.0.
 
-## Repository layout
+CI runs the tests on Python 3.11 to 3.13, reruns the benchmark, and builds and smoke-tests the Docker image.
+
+## Project layout
 
 ```text
-kernellab/               application package and dashboard assets
-  api.py                 FastAPI routes
-  kernel.py              module dispatcher
-  scheduling.py          CPU algorithms
-  memory.py              allocation and page replacement
-  deadlock.py            graph and Banker algorithms
-  synchronization.py     synchronization simulations
-  database.py            SQLite schema and query layer
-scripts/                 Windows host capture
-examples/                ready-to-send API request bodies
-sql/                     raw analytics queries
-tests/                   unit and integration tests
-Dockerfile               non-root Python 3.11 image
-docker-compose.yml       app plus persistent SQLite volume
+kernellab/
+  api.py              FastAPI routes
+  kernel.py           (module, algorithm) registry, parameter validation, default workloads
+  scheduling.py       CPU schedulers
+  memory.py           contiguous and buddy allocation, page replacement
+  deadlock.py         wait-for graph and Banker's algorithm
+  synchronization.py  bounded buffer, dining philosophers, counter race
+  database.py         SQLite schema and queries
+  probes.py           psutil process snapshot
+  benchmark.py        CPU and memory comparison on a workload file
+  static/             dashboard (HTML, CSS, JS; no external dependencies)
+examples/             request bodies and the host-derived workload
+scripts/              Windows host capture
+sql/                  analytics queries
+tests/
 ```
-
-## GitHub workflow
-
-The GitHub Actions workflow at [`.github/workflows/tests.yml`](.github/workflows/tests.yml) runs `pytest -q` on pushes and pull requests targeting `main`.
 
 ## Scope
 
-KernelLab deliberately excludes file systems, disk scheduling, IPC, machine learning, and real kernel scheduling. It is an educational simulator: metrics are deterministic for an input workload and make algorithm trade-offs observable.
+KernelLab is an educational simulator. Metrics are deterministic for a given workload, so trade-offs between algorithms are visible and repeatable. File systems, disk scheduling, IPC and real kernel scheduling are out of scope.
 
 ## License
 
-Released under the [MIT License](LICENSE).
+[MIT](LICENSE)
