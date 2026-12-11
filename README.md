@@ -21,8 +21,8 @@ A deterministic operating-systems simulator with a FastAPI dashboard. Run CPU sc
 Each run returns its metrics, a tick-by-tick event trace and algorithm-specific details: per-process timings, placements, final frames, the safe sequence, or the deadlock state.
 
 The synchronization labs are step simulations, not real threads, so they give the same result every run:
-- **Dining philosophers:** with *naive* forks, everyone picks up their left fork and the run deadlocks on tick 2. The trace shows who holds what. With *ordered* forks the circular wait is broken and every philosopher eats.
-- **Shared counter:** each increment is LOAD → ADD → STORE under a round-robin scheduler. Without a lock, a time slice that splits that sequence loses updates (2 workers × 3 increments with quantum 1 → 3 lost). With a lock, none are lost.
+- Dining philosophers: with *naive* forks, everyone picks up their left fork and the run deadlocks on tick 2. The trace shows who holds what. With *ordered* forks the circular wait is broken and every philosopher eats.
+- Shared counter: each increment is LOAD → ADD → STORE under a round-robin scheduler. Without a lock, a time slice that splits that sequence loses updates (2 workers × 3 increments with quantum 1 → 3 lost). With a lock, none are lost.
 
 ## Quick start
 
@@ -66,7 +66,7 @@ curl "localhost:8000/compare?module=cpu&metric=avg_waiting_time"
 
 Ready-to-send request bodies are in [`examples/`](examples). Invalid input (unknown algorithm, missing or negative parameters) returns `422` with a message and is not stored.
 
-**How comparisons stay fair.**
+To keep comparisons fair:
 - Runs with identical `(module, params)` share one `workload_id`, enforced by a unique index.
 - `/compare` ranks each algorithm's latest run on a single workload.
 - Ranking follows each metric's direction, so the highest utilization or hit ratio ranks first and the lowest waiting time does too.
@@ -75,8 +75,8 @@ Ready-to-send request bodies are in [`examples/`](examples). Invalid input (unkn
 ## Results on a real host workload
 
 [`examples/host_workload.json`](examples/host_workload.json) was derived from 449 processes captured on a Windows machine by [`scripts/capture_windows_snapshot.ps1`](scripts/capture_windows_snapshot.ps1):
-- **CPU bursts** are a log scale of each process's CPU time.
-- **Memory requests** are its working set in 16 MiB units.
+- CPU bursts are a log scale of each process's CPU time.
+- Memory requests are its working set in 16 MiB units.
 
 Reproduce the tables with:
 
@@ -125,8 +125,8 @@ Invoke-RestMethod -Uri http://localhost:8000/snapshots/import -Method Post `
 ```
 
 The script writes two files to `work/`, which git ignores:
-- **`windows-snapshot.json`:** PID, name, CPU time and RSS for each process.
-- **`windows-derived-workloads.json`:** CPU and memory workloads in the same format as `examples/host_workload.json`.
+- `windows-snapshot.json`: PID, name, CPU time and RSS for each process.
+- `windows-derived-workloads.json`: CPU and memory workloads in the same format as `examples/host_workload.json`.
 
 ## Tests
 
@@ -135,9 +135,9 @@ pytest -q
 ```
 
 49 tests cover:
-- **Hand-computed and textbook cases:** FCFS, SJF, SRTF and Round Robin timelines; Silberschatz's allocation and page-reference examples (FIFO 15 / LRU 12 / OPT 9 faults); Belady's anomaly; Banker's safe and unsafe states.
-- **Synchronization:** the deadlocking and deadlock-free philosophers, and lost updates with and without a lock.
-- **API and storage:** input validation, direction-aware ranking, and upgrading a database created by version 1.0.
+- Hand-computed and textbook cases: FCFS, SJF, SRTF and Round Robin timelines; Silberschatz's allocation and page-reference examples (FIFO 15 / LRU 12 / OPT 9 faults); Belady's anomaly; Banker's safe and unsafe states.
+- Synchronization: the deadlocking and deadlock-free philosophers, and lost updates with and without a lock.
+- API and storage: input validation, direction-aware ranking, and upgrading a database created by version 1.0.
 
 CI runs the tests on Python 3.11 to 3.13, reruns the benchmark, and builds and smoke-tests the Docker image.
 
