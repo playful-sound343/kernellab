@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: kernellab
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: KERNELLAB_PUBLIC
+        value: "1"

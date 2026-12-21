@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from . import native
+from . import limits, native
 from .deadlock import bankers, wait_for
 from .memory import FIT_ALGORITHMS, PAGE_ALGORITHMS, allocate, buddy_allocate, page_replace
 from .models import Process, SimulationResult
@@ -98,6 +98,7 @@ def run(module: str, algorithm: str, params: dict[str, Any]) -> SimulationResult
         raise ValueError(f"unknown module '{module}'; use one of {sorted(RUNNERS)}")
     if algorithm not in RUNNERS[module]:
         raise ValueError(f"unknown {module} algorithm '{algorithm}'; use one of {sorted(RUNNERS[module])}")
+    limits.check(module, params)
     try:
         return RUNNERS[module][algorithm](params)
     except KeyError as missing:
