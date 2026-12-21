@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KernelLab: Windows process report</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Windows process report</h1>
+  <p>Find the processes that keep growing in memory, use the CPU or page-fault heavily.</p>
+  <a href="/">Algorithm lab</a>
+</header>
+<div class="report">
+  <section>
+    <h2>1. Record your machine</h2>
+    <p><a href="https://github.com/playful-sound343/kernellab/releases/latest">Download winproc.exe</a>, then run this in PowerShell from the folder you saved it in. It takes one minute.</p>
+    <pre>.\winproc.exe --record 60 --every 5 --out report.json</pre>
+    <p class="muted">The program is not code-signed, so Windows may warn before running it. It reads process names and resource counters only.</p>
+    <h2>2. Open the file</h2>
+    <input type="file" id="file" accept=".json,application/json" aria-label="winproc report">
+    <p class="muted">The file is read in your browser and is not uploaded.</p>
+    <p id="error" class="error" role="alert"></p>
+  </section>
+  <section id="findings" hidden></section>
+  <section id="apps" hidden>
+    <div class="section-head"><h2>Applications, by private memory</h2><button id="csv">Download CSV</button></div>
+    <div id="table" class="visual"></div>
+  </section>
+</div>
+<script src="/static/analyze.js"></script>
+<script src="/static/processes.js"></script>
+</body>
+</html>

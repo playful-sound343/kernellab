@@ -60,8 +60,9 @@ _BEST_FIRST = f"CASE WHEN {{metric}} IN ({_HIGHER}) THEN -{{value}} ELSE {{value
 
 
 class RunStore:
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, max_runs: int | None = None) -> None:
         self.path = str(path)
+        self.max_runs = max_runs
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA)
@@ -99,6 +100,11 @@ class RunStore:
                              [(run_id, k, float(v)) for k, v in result.metrics.items()])
             conn.executemany("INSERT INTO events(run_id, tick, event_type, payload_json) VALUES (?, ?, ?, ?)",
                              [(run_id, e.tick, e.event_type, json.dumps(e.payload)) for e in result.events])
+            if self.max_runs:
+                cutoff = int(run_id) - self.max_runs
+                for table, column in (("events", "run_id"), ("metrics", "run_id"), ("runs", "id")):
+                    conn.execute(f"DELETE FROM {table} WHERE {column} <= ?", (cutoff,))
+                conn.execute("DELETE FROM workloads WHERE id NOT IN (SELECT workload_id FROM runs)")
             return int(run_id), int(workload_id)
 
     def history(self, module: str | None = None, algorithm: str | None = None,

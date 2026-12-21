@@ -1,0 +1,27 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  winproc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cmake -S native/windows -B build/winproc
+          cmake --build build/winproc --config Release
+      - name: Publish winproc.exe with its checksum
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item build/winproc/Release/winproc.exe winproc.exe
+          ./winproc.exe --out check.json
+          if ($LASTEXITCODE -ne 0) { throw "winproc failed" }
+          (Get-FileHash winproc.exe -Algorithm SHA256).Hash.ToLower() + "  winproc.exe" | Set-Content winproc.exe.sha256
+          gh release create $env:GITHUB_REF_NAME winproc.exe winproc.exe.sha256 --title "winproc $env:GITHUB_REF_NAME" --notes "Windows process collector for KernelLab, built from this tag by GitHub Actions. It is not code-signed, so Windows may warn before running it. It reads process names and resource counters only and sends nothing over the network."

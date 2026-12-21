@@ -4,7 +4,30 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-A deterministic operating-systems simulator with a FastAPI dashboard. Run CPU scheduling, memory allocation, page replacement, deadlock and synchronization algorithms on a workload. Every run is stored in SQLite, so you can rank all the algorithms you have tried on the same workload.
+KernelLab has two parts:
+
+- **A Windows process report.** A small C++ collector records the machine, and the browser flags processes whose memory keeps growing, that use a lot of CPU or that page-fault heavily. The file is read in the browser and not uploaded.
+- **An algorithm lab.** CPU scheduling, memory allocation, page replacement, deadlock and synchronization, plus a heap and a pager in C++ running on real memory. Every run is stored in SQLite, so you can rank algorithms on the same workload.
+
+## Process report
+
+1. Download `winproc.exe` from [Releases](https://github.com/playful-sound343/kernellab/releases/latest). It is not code-signed, so Windows may warn before running it.
+2. Run `.\winproc.exe --record 60 --every 5 --out report.json`.
+3. Open the file on the `/processes` page of any KernelLab server.
+
+| Finding | Rule |
+| --- | --- |
+| Memory keeps growing | private bytes up at least 20 MB, not falling in 80% of steps (needs 5 samples over 30 s) |
+| Thread count growing | at least 20 more threads over the same kind of recording |
+| High CPU use | 20% of all cores or more on average |
+| Heavy page faulting | 5,000 faults per second or more on average |
+| Low memory | under 10% of physical memory available |
+
+These are screening rules over a short window. A finding says where to look, not that there is a bug.
+
+## Hosting
+
+`render.yaml` deploys the Docker image with `KERNELLAB_PUBLIC=1`, which disables the process snapshot endpoints, limits request size and keeps only the latest 500 runs. There is no sign-in or rate limiting, and run history is shared by all visitors.
 
 ![KernelLab architecture](docs/architecture.svg)
 

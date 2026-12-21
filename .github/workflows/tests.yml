@@ -20,6 +20,7 @@ jobs:
       - name: Build and test the C++ core
         run: sh native/build_and_test.sh
       - run: KLMEM_BIN=/tmp/klmem/klmem pytest -q
+      - run: node --test tests/analyze.test.js
       - name: Reproduce the README benchmark
         run: python -m kernellab.benchmark examples/host_workload.json
 

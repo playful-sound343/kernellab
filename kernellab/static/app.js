@@ -212,7 +212,10 @@ $("#metric").onchange = () => refreshRanking().catch(showError);
     catalog = await api("/algorithms");
     pickModule((catalog.find((m) => m.module === "real_heap") || catalog[0]).module);
     $("#run-all").click();
-    await refreshProcesses();
+    if (!(await api("/config")).public) {
+      $("#machine").hidden = false;
+      await refreshProcesses();
+    }
   } catch (e) {
     showError(new Error(`Could not load algorithms: ${e.message}`));
   }

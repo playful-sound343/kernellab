@@ -4,8 +4,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -41,8 +41,17 @@ class SnapshotImport(BaseModel):
     processes: list[ProcessSample] = Field(max_length=100_000)
 
 
-def create_app(db_path: str | Path | None = None) -> FastAPI:
-    store = RunStore(db_path or os.getenv("KERNELLAB_DB", "data/kernellab.db"))
+def create_app(db_path: str | Path | None = None, public: bool | None = None) -> FastAPI:
+    # Public mode is for a shared server: no process snapshots, and old runs are pruned.
+    if public is None:
+        public = os.getenv("KERNELLAB_PUBLIC", "").lower() in ("1", "true", "yes")
+    store = RunStore(db_path or os.getenv("KERNELLAB_DB", "data/kernellab.db"), max_runs=500 if public else None)
+
+    def local_only() -> None:
+        if public:
+            raise HTTPException(status_code=404, detail="process snapshots are disabled on the public server")
+
+    local = [Depends(local_only)]
     app = FastAPI(title="KernelLab", version=__version__,
                   description="Run operating-system algorithms on a workload, store every run in SQLite, "
                               "and rank algorithms on the same workload.")
@@ -51,6 +60,26 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def dashboard() -> FileResponse:
         return FileResponse(STATIC / "index.html")
+
+    @app.middleware("http")
+    async def limit_body(request: Request, call_next):
+        length = request.headers.get("content-length", "")
+        chunked = "transfer-encoding" in request.headers
+        if public and request.method == "POST" and (chunked or (length.isdigit() and int(length) > 100_000)):
+            return JSONResponse({"detail": "request body is limited to 100 KB"}, status_code=413)
+        response = await call_next(request)
+        # Revalidate pages and scripts, so a browser never pairs a new page with an old script.
+        if request.url.path in ("/", "/processes") or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @app.get("/processes", include_in_schema=False)
+    def process_report() -> FileResponse:
+        return FileResponse(STATIC / "processes.html")
+
+    @app.get("/config", include_in_schema=False)
+    def config() -> dict[str, bool]:
+        return {"public": public}
 
     @app.get("/health", tags=["ops"])
     def health() -> dict[str, str]:
@@ -88,23 +117,23 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def stats(module: str | None = None) -> list[dict[str, Any]]:
         return store.stats(module)
 
-    @app.get("/snapshots", tags=["snapshots"])
+    @app.get("/snapshots", tags=["snapshots"], dependencies=local)
     def list_snapshots(limit: int = Query(50, ge=1, le=250)) -> list[dict[str, Any]]:
         return store.snapshots(limit)
 
-    @app.get("/snapshots/latest", tags=["snapshots"], summary="Newest snapshot, largest processes first")
+    @app.get("/snapshots/latest", tags=["snapshots"], summary="Newest snapshot, largest processes first", dependencies=local)
     def latest_snapshot(top: int = Query(20, ge=1, le=200)) -> dict[str, Any] | None:
         return store.latest_snapshot(top)
 
     @app.post("/snapshots/import", tags=["snapshots"],
-              summary="Store a host snapshot from scripts/capture_windows_snapshot.ps1")
+              summary="Store a host snapshot from scripts/capture_windows_snapshot.ps1", dependencies=local)
     def import_snapshot(body: SnapshotImport) -> dict[str, Any]:
         processes = [p.model_dump() for p in body.processes]
         snapshot_id = store.save_snapshot(body.taken_at, body.source, processes)
         return {"snapshot_id": snapshot_id, "process_count": len(processes)}
 
     @app.post("/snapshots/capture", tags=["snapshots"],
-              summary="Capture processes visible to the server (only the container's, under Docker)")
+              summary="Capture processes visible to the server (only the container's, under Docker)", dependencies=local)
     def capture_snapshot() -> dict[str, Any]:
         try:
             snap = probes.snapshot()
