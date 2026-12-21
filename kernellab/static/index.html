@@ -7,49 +7,45 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<main>
-  <header>
-    <p class="eyebrow">OS ALGORITHM LAB</p>
-    <h1>KernelLab</h1>
-    <p class="lead">Run an operating-system algorithm on a workload, then rank every algorithm you have run on that
-      same workload. API docs: <a href="/docs">/docs</a></p>
-  </header>
-
-  <section class="panel">
-    <h2>Experiment</h2>
-    <div class="controls">
-      <label>Module <select id="module"></select></label>
-      <label>Algorithm <select id="algorithm"></select></label>
-      <button id="run">Run</button>
-      <button id="run-all" class="secondary" title="Run every algorithm in this module on the workload below">Run all &amp; compare</button>
-    </div>
-    <label class="workload-label">Workload (JSON)
-      <textarea id="params" spellcheck="false"></textarea>
-    </label>
-    <p id="error" class="error" role="alert"></p>
-  </section>
-
-  <section class="grid">
-    <div class="panel">
-      <h2>Result <span id="result-title" class="muted"></span></h2>
-      <div id="metrics" class="muted">Run an algorithm to see its metrics.</div>
-      <details id="details-box" hidden>
-        <summary>Details and event trace</summary>
-        <pre id="details"></pre>
+<header>
+  <h1>KernelLab</h1>
+  <p>Operating-system algorithms you can watch, including a heap and a pager running on real memory.</p>
+  <a href="/docs">API docs</a>
+</header>
+<div class="layout">
+  <nav id="modules" aria-label="Modules"></nav>
+  <main>
+    <section>
+      <div class="controls">
+        <div id="algorithms" class="tabs" role="group" aria-label="Algorithm"></div>
+        <button id="run">Run</button>
+        <button id="run-all" class="secondary">Compare all</button>
+      </div>
+      <details>
+        <summary>Edit workload (JSON)</summary>
+        <textarea id="params" spellcheck="false" aria-label="Workload JSON"></textarea>
       </details>
-    </div>
-    <div class="panel">
-      <h2>Ranking on this workload</h2>
-      <label class="inline" id="metric-label" hidden>Metric <select id="metric"></select></label>
-      <div id="ranking" class="muted">Run two or more algorithms on the same workload to compare them.</div>
-    </div>
-  </section>
+      <p id="error" class="error" role="alert"></p>
+    </section>
 
-  <section class="panel">
-    <h2>Stored runs</h2>
-    <div id="history" class="muted">Loading…</div>
-  </section>
-</main>
+    <section id="result" hidden>
+      <h2 id="result-title"></h2>
+      <div id="metrics" class="cards"></div>
+      <div id="visual" class="visual"></div>
+      <details><summary>Raw details and event trace</summary><pre id="details"></pre></details>
+    </section>
+
+    <section id="compare" hidden>
+      <div class="section-head"><h2>Ranking on this workload</h2><label>Metric <select id="metric"></select></label></div>
+      <div id="ranking"></div>
+    </section>
+
+    <section>
+      <h2>Recent runs</h2>
+      <div id="history" class="muted">Loading…</div>
+    </section>
+  </main>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

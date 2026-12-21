@@ -26,7 +26,7 @@ def run(client, module, algorithm, params):
 def test_health_and_catalog(client):
     assert client.get("/health").json() == {"status": "ok"}
     catalog = {m["module"]: m for m in client.get("/algorithms").json()}
-    assert set(catalog) == {"cpu", "memory", "vm", "deadlock", "sync"}
+    assert {"cpu", "memory", "vm", "deadlock", "sync"} <= set(catalog)
     assert {a["name"] for a in catalog["sync"]["algorithms"]} >= {"dining_naive", "dining_ordered", "counter_locked"}
 
 

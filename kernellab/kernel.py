@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from . import native
 from .deadlock import bankers, wait_for
 from .memory import FIT_ALGORITHMS, PAGE_ALGORITHMS, allocate, buddy_allocate, page_replace
 from .models import Process, SimulationResult
@@ -45,7 +46,13 @@ RUNNERS: dict[str, dict[str, Runner]] = {
              "counter_unlocked": _counter(False), "counter_locked": _counter(True)},
 }
 
-LABELS = {"cpu": "CPU scheduling", "memory": "Memory allocation", "vm": "Virtual memory",
+# Real memory, run by the C++ core. Listed only where that binary exists (Linux and Docker).
+if native.binary():
+    RUNNERS["real_vm"] = {name: (lambda p, name=name: native.paging(p, name)) for name in ("fifo", "clock")}
+    RUNNERS["real_heap"] = {name: (lambda p, name=name: native.heap(p, name)) for name in FIT_ALGORITHMS}
+
+LABELS = {"real_vm": "Real paging (C++)", "real_heap": "Real heap (C++)",
+          "cpu": "CPU scheduling", "memory": "Memory allocation", "vm": "Virtual memory",
           "deadlock": "Deadlock", "sync": "Synchronization"}
 
 _CPU = {"quantum": 2, "processes": [{"pid": "P1", "arrival": 0, "burst": 7, "priority": 2},
@@ -71,6 +78,13 @@ DEFAULT_PARAMS: dict[str, dict[str, dict[str, Any]]] = {
              "dining_naive": _DINING, "dining_ordered": _DINING,
              "counter_unlocked": _COUNTER, "counter_locked": _COUNTER},
 }
+
+
+_REAL_VM = {**_VM, "writes": [0, 4, 7]}
+# Two holes and a large tail: worst fit spends the tail on a small request, so the last one no longer fits.
+_REAL_HEAP = {"arena": 4096, "operations": ["a600", "a100", "a300", "a100", "f0", "f2", "a250", "a2700"]}
+DEFAULT_PARAMS["real_vm"] = {name: _REAL_VM for name in ("fifo", "clock")}
+DEFAULT_PARAMS["real_heap"] = {name: _REAL_HEAP for name in FIT_ALGORITHMS}
 
 
 def catalog() -> list[dict[str, Any]]:
