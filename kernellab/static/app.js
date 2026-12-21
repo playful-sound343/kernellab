@@ -160,6 +160,24 @@ async function refreshHistory() {
     : "No runs for this module yet.";
 }
 
+const mb = (bytes) => (bytes ? `${fmt(Math.round(bytes / 1048576))} MB` : "-");
+
+async function refreshProcesses() {
+  const snap = await api("/snapshots/latest?top=15");
+  if (!snap) return;
+  const max = Math.max(...snap.processes.map((p) => p.rss_bytes)) || 1;
+  $("#processes").innerHTML = `<p>${snap.process_count} processes from ${esc(snap.source)} at ${esc(new Date(snap.taken_at).toLocaleString())}. Largest working sets first; shared pages count once per process.</p>
+    <table class="list"><tr><th>Process</th><th>PID</th><th>Working set</th><th></th><th>Private</th><th>CPU %</th><th>Faults/s</th><th>Threads</th></tr>${snap.processes.map((p) => `
+      <tr><td>${esc(p.name)}</td><td>${esc(p.pid)}</td><td>${mb(p.rss_bytes)}</td>
+      <td style="width:20%"><div class="bar" style="width:${(p.rss_bytes / max) * 100}%"></div></td>
+      <td>${mb(p.private_bytes)}</td><td>${esc(fmt(p.cpu_percent ?? 0))}</td><td>${esc(fmt(p.page_faults_per_sec ?? 0))}</td><td>${p.threads || "-"}</td></tr>`).join("")}</table>`;
+}
+
+$("#capture").onclick = () => guarded($("#capture"), async () => {
+  await api("/snapshots/capture", { method: "POST" });
+  await refreshProcesses();
+});
+
 const showError = (error) => ($("#error").textContent = error.message);
 
 async function guarded(button, task) {
@@ -194,6 +212,7 @@ $("#metric").onchange = () => refreshRanking().catch(showError);
     catalog = await api("/algorithms");
     pickModule((catalog.find((m) => m.module === "real_heap") || catalog[0]).module);
     $("#run-all").click();
+    await refreshProcesses();
   } catch (e) {
     showError(new Error(`Could not load algorithms: ${e.message}`));
   }

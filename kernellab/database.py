@@ -166,6 +166,15 @@ class RunStore:
             FROM snapshots ORDER BY id DESC LIMIT ?
         """, (limit,))
 
+    def latest_snapshot(self, top: int = 20) -> dict[str, Any] | None:
+        rows = self._query("SELECT id, taken_at, source, process_json FROM snapshots ORDER BY id DESC LIMIT 1")
+        if not rows:
+            return None
+        row = rows[0]
+        processes = json.loads(row.pop("process_json"))
+        processes.sort(key=lambda p: p.get("rss_bytes", 0), reverse=True)
+        return row | {"process_count": len(processes), "processes": processes[:top]}
+
     def _query(self, sql: str, params: Any = ()) -> list[dict[str, Any]]:
         with self.connect() as conn:
             return [dict(row) for row in conn.execute(sql, params)]

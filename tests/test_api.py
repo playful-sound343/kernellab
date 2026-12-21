@@ -1,3 +1,4 @@
+import os
 import sqlite3
 
 import pytest
@@ -104,8 +105,34 @@ def test_snapshot_import_and_list(client):
     assert client.get("/snapshots").json()[0]["process_count"] == 1
 
 
+def test_latest_snapshot_keeps_process_counters_largest_first(client):
+    assert client.get("/snapshots/latest").json() is None
+    body = {"taken_at": "2026-12-22T00:00:00+00:00", "source": "winproc (C++)",
+            "processes": [{"pid": "1", "name": "small", "rss_bytes": 10},
+                          {"pid": "2", "name": "big", "rss_bytes": 20, "page_faults_per_sec": 3.5, "threads": 4}]}
+    client.post("/snapshots/import", json=body)
+    latest = client.get("/snapshots/latest?top=1").json()
+    assert latest["process_count"] == 2
+    assert [p["name"] for p in latest["processes"]] == ["big"]
+    assert latest["processes"][0]["page_faults_per_sec"] == 3.5
+
+
+@pytest.mark.skipif(not os.getenv("WINPROC_BIN"), reason="winproc is built on Windows only")
+def test_winproc_reads_this_test_process(client):
+    assert client.post("/snapshots/capture").status_code == 200
+    latest = client.get("/snapshots/latest?top=200").json()
+    assert latest["source"] == "winproc (C++)"
+    me = next((p for p in latest["processes"] if p["pid"] == str(os.getpid())), None)
+    if me is None:  # not among the 200 largest
+        from kernellab import probes
+        me = next(p for p in probes.snapshot()["processes"] if p["pid"] == str(os.getpid()))
+    assert me["accessible"] and me["rss_bytes"] > 0 and me["page_faults"] > 0 and me["threads"] >= 1
+
+
 def test_capture_snapshot(client, monkeypatch):
     from kernellab import probes
+    monkeypatch.delenv("WINPROC_BIN", raising=False)
+    monkeypatch.setattr(probes.shutil, "which", lambda name: None)
     monkeypatch.setattr(probes, "capture_processes", lambda: [{"pid": "7", "name": "init", "cpu_seconds": 0.1, "rss_bytes": 64}])
     assert client.post("/snapshots/capture").json()["process_count"] == 1
 

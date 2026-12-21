@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.16)
+project(winproc CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(MSVC)
+  add_compile_options(/W4 /WX)
+else()
+  add_compile_options(-Wall -Wextra -Werror)
+  add_link_options(-static)
+endif()
+
+add_executable(winproc winproc.cpp)
+target_link_libraries(winproc psapi)
