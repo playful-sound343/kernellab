@@ -212,7 +212,9 @@ $("#metric").onchange = () => refreshRanking().catch(showError);
     catalog = await api("/algorithms");
     pickModule((catalog.find((m) => m.module === "real_heap") || catalog[0]).module);
     $("#run-all").click();
-    if (!(await api("/config")).public) {
+    if ((await api("/config")).public) {
+      $("#your-machine").hidden = false;
+    } else {
       $("#machine").hidden = false;
       await refreshProcesses();
     }

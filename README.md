@@ -9,6 +9,8 @@ KernelLab has two parts:
 - **A Windows process report.** A small C++ collector records the machine, and the browser flags processes whose memory keeps growing, that use a lot of CPU or that page-fault heavily. The file is read in the browser and not uploaded.
 - **An algorithm lab.** CPU scheduling, memory allocation, page replacement, deadlock and synchronization, plus a heap and a pager in C++ running on real memory. Every run is stored in SQLite, so you can rank algorithms on the same workload.
 
+**Live:** <https://kernellab-m6ep.onrender.com> (free hosting, so the first visit after a quiet spell is slow).
+
 ## Process report
 
 1. Download `winproc.exe` from [Releases](https://github.com/playful-sound343/kernellab/releases/latest). It is not code-signed, so Windows may warn before running it.
