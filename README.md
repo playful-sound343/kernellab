@@ -38,6 +38,21 @@ The heap is much slower than `malloc`: it searches one free list, and `release` 
 docker run --rm -v "$PWD/native:/src:ro" gcc:13 sh -c "apt-get update && apt-get install -y cmake && sh /src/build_and_test.sh"
 ```
 
+## Real Windows processes (C++)
+
+[`native/windows/winproc.cpp`](native/windows/winproc.cpp) reads the processes running on a Windows machine through the Win32 API (Toolhelp, `GetProcessTimes`, `GetProcessMemoryInfo`). For each one it records working set, private bytes, page faults and threads, and it samples twice to get CPU use and page faults per second. It reads names and counters only, never command lines or process memory. Protected system processes are listed without counters.
+
+A Linux container cannot see the Windows host, so run KernelLab directly on Windows to use **Capture now** on the dashboard:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native\windows\build.ps1   # needs Docker, for the compiler only
+$env:WINPROC_BIN = "$PWD\native\windows\winproc.exe"
+pip install -e .
+uvicorn kernellab.api:app
+```
+
+Snapshots are stored in the local SQLite database and list what is running on your machine, so keep the server on localhost.
+
 ## Algorithms
 
 | Module | Algorithms | Metrics (better ↓ lower / ↑ higher) |

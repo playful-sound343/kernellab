@@ -27,6 +27,12 @@ class ProcessSample(BaseModel):
     name: str = ""
     cpu_seconds: float = Field(0, ge=0)
     rss_bytes: int = Field(0, ge=0)
+    private_bytes: int = Field(0, ge=0)
+    threads: int = Field(0, ge=0)
+    cpu_percent: float = Field(0, ge=0)
+    page_faults: int = Field(0, ge=0)
+    page_faults_per_sec: float = Field(0, ge=0)
+    accessible: bool = True
 
 
 class SnapshotImport(BaseModel):
@@ -86,6 +92,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def list_snapshots(limit: int = Query(50, ge=1, le=250)) -> list[dict[str, Any]]:
         return store.snapshots(limit)
 
+    @app.get("/snapshots/latest", tags=["snapshots"], summary="Newest snapshot, largest processes first")
+    def latest_snapshot(top: int = Query(20, ge=1, le=200)) -> dict[str, Any] | None:
+        return store.latest_snapshot(top)
+
     @app.post("/snapshots/import", tags=["snapshots"],
               summary="Store a host snapshot from scripts/capture_windows_snapshot.ps1")
     def import_snapshot(body: SnapshotImport) -> dict[str, Any]:
@@ -96,7 +106,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.post("/snapshots/capture", tags=["snapshots"],
               summary="Capture processes visible to the server (only the container's, under Docker)")
     def capture_snapshot() -> dict[str, Any]:
-        snap = probes.snapshot()
+        try:
+            snap = probes.snapshot()
+        except ValueError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from None
         snapshot_id = store.save_snapshot(snap["taken_at"], snap["source"], snap["processes"])
         return {"snapshot_id": snapshot_id, "process_count": len(snap["processes"])}
 
