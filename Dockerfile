@@ -1,3 +1,9 @@
+# The C++ memory core, built and tested before it goes into the image.
+FROM gcc:13 AS native
+RUN apt-get update && apt-get install -y --no-install-recommends cmake
+COPY native/ /src/
+RUN cmake -S /src -B /build -DCMAKE_EXE_LINKER_FLAGS=-static && cmake --build /build -j && /build/test_klmem
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,6 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY kernellab/ kernellab/
+COPY --from=native /build/klmem /usr/local/bin/klmem
 RUN pip install . \
     && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin kernellab \
     && mkdir /data && chown kernellab /data

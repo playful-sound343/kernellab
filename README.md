@@ -8,6 +8,36 @@ A deterministic operating-systems simulator with a FastAPI dashboard. Run CPU sc
 
 ![KernelLab architecture](docs/architecture.svg)
 
+## Real memory management (C++)
+
+[`native/`](native) is a C++17 core that works on memory taken straight from the Linux kernel, not on lists of numbers.
+
+- **Heap** (`heap.hpp`): an allocator over an `mmap` arena with boundary tags, a free list, splitting, coalescing, first, best and worst fit, a mutex for thread safety, and `madvise` to give free pages back.
+- **Buddy allocator** (`buddy.hpp`): power-of-two blocks that split and merge with their buddies.
+- **Demand pager** (`pager.hpp`): pages start with no access. Each touch raises a real page fault, and the `SIGSEGV` handler loads the page, evicts another by FIFO or Clock, writes dirty pages to swap and releases physical memory.
+
+In the dashboard these are the **Real paging** and **Real heap** modules. They need Linux, so on Windows or macOS use Docker.
+
+How it is checked:
+- CI builds it with AddressSanitizer and UBSan and runs a four-thread allocate/free stress test that verifies every byte.
+- The pager's hardware fault counts must equal the Python simulator's on random reference strings.
+
+Allocator speed, 200,000 mixed allocate/free operations, one run in Docker on a laptop:
+
+| Allocator | Operations per second |
+| --- | ---: |
+| glibc `malloc` | 19.8 million |
+| Buddy | 13.5 million |
+| Heap, best fit | 2.3 million |
+| Heap, first fit | 1.9 million |
+| Heap, worst fit | 1.1 million |
+
+The heap is much slower than `malloc`: it searches one free list, and `release` walks the arena so that bad pointers and double frees are rejected. It is built to be inspected, not to replace `malloc`. The pager has no LRU, because page protection cannot see every access without faulting on each one.
+
+```bash
+docker run --rm -v "$PWD/native:/src:ro" gcc:13 sh -c "apt-get update && apt-get install -y cmake && sh /src/build_and_test.sh"
+```
+
 ## Algorithms
 
 | Module | Algorithms | Metrics (better ↓ lower / ↑ higher) |
@@ -134,7 +164,7 @@ The script writes two files to `work/`, which git ignores:
 pytest -q
 ```
 
-49 tests cover:
+The Python tests cover:
 - Hand-computed and textbook cases: FCFS, SJF, SRTF and Round Robin timelines; Silberschatz's allocation and page-reference examples (FIFO 15 / LRU 12 / OPT 9 faults); Belady's anomaly; Banker's safe and unsafe states.
 - Synchronization: the deadlocking and deadlock-free philosophers, and lost updates with and without a lock.
 - API and storage: input validation, direction-aware ranking, and upgrading a database created by version 1.0.
@@ -155,6 +185,8 @@ kernellab/
   probes.py           psutil process snapshot
   benchmark.py        CPU and memory comparison on a workload file
   static/             dashboard (HTML, CSS, JS; no external dependencies)
+  native.py           runs the C++ core
+native/               heap, buddy allocator and demand pager in C++
 examples/             request bodies and the host-derived workload
 scripts/              Windows host capture
 sql/                  analytics queries
@@ -163,7 +195,7 @@ tests/
 
 ## Scope
 
-KernelLab is an educational simulator. Metrics are deterministic for a given workload, so trade-offs between algorithms are visible and repeatable. File systems, disk scheduling, IPC and real kernel scheduling are out of scope.
+KernelLab is an educational project: apart from the C++ core, it simulates. Metrics are deterministic for a given workload, so trade-offs between algorithms are visible and repeatable. File systems, disk scheduling, IPC and real kernel scheduling are out of scope.
 
 ## License
 
