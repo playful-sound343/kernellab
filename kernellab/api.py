@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -76,6 +76,21 @@ def create_app(db_path: str | Path | None = None, public: bool | None = None) ->
     @app.get("/processes", include_in_schema=False)
     def process_report() -> FileResponse:
         return FileResponse(STATIC / "processes.html")
+
+    site = os.getenv("KERNELLAB_BASE_URL", "https://kernellab-m6ep.onrender.com").rstrip("/")
+
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots() -> PlainTextResponse:
+        # The pages are for people; the API paths only return data and would waste a crawler's visit.
+        blocked = ("/run", "/runs/", "/history", "/compare", "/stats", "/snapshots", "/algorithms", "/config")
+        lines = ["User-agent: *", "Allow: /", *[f"Disallow: {path}" for path in blocked], f"Sitemap: {site}/sitemap.xml"]
+        return PlainTextResponse("\n".join(lines) + "\n")
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    def sitemap() -> Response:
+        urls = "".join(f"<url><loc>{site}{path}</loc></url>" for path in ("/", "/processes"))
+        body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+        return Response(body, media_type="application/xml")
 
     @app.get("/config", include_in_schema=False)
     def config() -> dict[str, bool]:
