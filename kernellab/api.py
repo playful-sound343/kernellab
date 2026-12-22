@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -69,7 +70,7 @@ def create_app(db_path: str | Path | None = None, public: bool | None = None) ->
             return JSONResponse({"detail": "request body is limited to 100 KB"}, status_code=413)
         response = await call_next(request)
         # Revalidate pages and scripts, so a browser never pairs a new page with an old script.
-        if request.url.path in ("/", "/processes") or request.url.path.startswith("/static/"):
+        if request.url.path in ("/", "/processes", "/llms.txt") or request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"
         return response
 
@@ -79,16 +80,74 @@ def create_app(db_path: str | Path | None = None, public: bool | None = None) ->
 
     site = os.getenv("KERNELLAB_BASE_URL", "https://kernellab-m6ep.onrender.com").rstrip("/")
 
+    ai_bots = ("GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-User", "Claude-SearchBot",
+               "Google-Extended", "PerplexityBot", "Perplexity-User", "Applebot-Extended", "CCBot")
+
     @app.get("/robots.txt", include_in_schema=False)
     def robots() -> PlainTextResponse:
-        # The pages are for people; the API paths only return data and would waste a crawler's visit.
-        blocked = ("/run", "/runs/", "/history", "/compare", "/stats", "/snapshots", "/algorithms", "/config")
-        lines = ["User-agent: *", "Allow: /", *[f"Disallow: {path}" for path in blocked], f"Sitemap: {site}/sitemap.xml"]
+        # Stored runs and snapshots are noise for a crawler. The catalogue and the API description stay open,
+        # since they are what an assistant needs to call the API.
+        blocked = ("/run", "/runs/", "/history", "/compare", "/stats", "/snapshots", "/config")
+        rules = ["Allow: /", *[f"Disallow: {path}" for path in blocked]]
+        lines = ["User-agent: *", *rules, ""]
+        for bot in ai_bots:
+            lines += [f"User-agent: {bot}", *rules, ""]
+        lines.append(f"Sitemap: {site}/sitemap.xml")
         return PlainTextResponse("\n".join(lines) + "\n")
+
+    def describe(full: bool) -> str:
+        mods = kernel.catalog()
+        out = [
+            "# KernelLab",
+            "",
+            "> Run operating-system algorithms (CPU scheduling, memory allocation, paging, deadlock, synchronization) "
+            "on a workload and compare them. Some modules run C++ code on real memory. A separate page analyses a "
+            "Windows process recording in the browser.",
+            "",
+            "No account or API key is needed. Every endpoint below returns JSON.",
+            "",
+            "## Pages",
+            f"- [Algorithm lab]({site}/): the interactive dashboard (needs JavaScript)",
+            f"- [Process report]({site}/processes): reads a winproc.exe recording in the browser, nothing is uploaded",
+            f"- [Source code](https://github.com/playful-sound343/kernellab)",
+            "",
+            "## API",
+            f"- [OpenAPI description]({site}/openapi.json): machine-readable, covers every endpoint",
+            f"- [Interactive API docs]({site}/docs)",
+            f"- [Catalogue]({site}/algorithms): GET, lists modules, algorithms and a default workload for each",
+            f"- POST {site}/run with a JSON body {{\"module\": ..., \"algorithm\": ..., \"params\": {{...}}}}: runs one algorithm and returns metrics, details and an event trace",
+            f"- GET {site}/compare?module=cpu&metric=avg_waiting_time: ranks stored runs on one workload",
+            "",
+            "## Modules",
+        ]
+        for m in mods:
+            names = ", ".join(a["name"] for a in m["algorithms"])
+            out.append(f"- {m['module']} ({m['label']}): {names}")
+        out += ["", "## Notes",
+                "- Workloads are capped (for example at most 2000 items per list), so large inputs return a 422 error.",
+                "- Stored history is shared and pruned, so do not rely on old run ids.",
+                "- The site runs on a free host that sleeps when idle, so the first request can take about 30 seconds."]
+        if full:
+            out += ["", "## Default workloads", "", "Send any of these as `params`, changing the values you want to test."]
+            for m in mods:
+                for a in m["algorithms"]:
+                    out += ["", f"### {m['module']} / {a['name']}", "```json", json.dumps(a["default_params"]), "```"]
+            out += ["", "## Example", "```", f"curl -X POST {site}/run -H 'content-type: application/json' \\",
+                    "  -d '{\"module\":\"cpu\",\"algorithm\":\"round_robin\",\"params\":{\"quantum\":2,"
+                    "\"processes\":[{\"pid\":\"P1\",\"arrival\":0,\"burst\":5},{\"pid\":\"P2\",\"arrival\":1,\"burst\":3}]}}'", "```"]
+        return "\n".join(out) + "\n"
+
+    @app.get("/llms.txt", include_in_schema=False)
+    def llms() -> PlainTextResponse:
+        return PlainTextResponse(describe(False), media_type="text/plain; charset=utf-8")
+
+    @app.get("/llms-full.txt", include_in_schema=False)
+    def llms_full() -> PlainTextResponse:
+        return PlainTextResponse(describe(True), media_type="text/plain; charset=utf-8")
 
     @app.get("/sitemap.xml", include_in_schema=False)
     def sitemap() -> Response:
-        urls = "".join(f"<url><loc>{site}{path}</loc></url>" for path in ("/", "/processes"))
+        urls = "".join(f"<url><loc>{site}{path}</loc></url>" for path in ("/", "/processes", "/llms.txt"))
         body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
         return Response(body, media_type="application/xml")
 
