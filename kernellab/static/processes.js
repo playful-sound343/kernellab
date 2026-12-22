@@ -3,19 +3,19 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 let report = null;
 
 function show(r) {
-  const span = r.samples > 1 ? `${r.samples} samples over ${Math.round(r.seconds)} seconds` : "one snapshot";
-  const note = r.trends ? "" : '<p class="muted">Growth over time needs a recording of at least 5 samples and 30 seconds.</p>';
+  const span = r.samples > 1 ? `${r.samples} samples over ${Math.round(r.seconds)} seconds` : "One snapshot";
+  const note = r.trends ? "" : " Growth over time needs at least 5 samples across 30 seconds.";
   $("#findings").hidden = false;
   $("#findings").innerHTML = `<h2>${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}</h2>
-    <p class="muted">${span}; ${r.readable} of ${r.processes} processes readable. These are rules of thumb over a short window, not proof of a fault.</p>${note}
-    ${r.findings.length ? `<table class="list"><tr><th>Severity</th><th>Finding</th><th>Process</th><th>PID</th><th>Evidence</th></tr>${r.findings.map((f) => `
-      <tr><td class="${f.severity === "high" ? "error" : ""}">${f.severity}</td><td>${esc(f.title)}</td><td>${esc(f.process)}</td><td>${esc(f.pid)}</td><td>${esc(f.detail)}</td></tr>`).join("")}</table>` : "<p>Nothing crossed the thresholds.</p>"}`;
+    <p class="muted" style="margin-bottom:16px">${span}, ${r.readable} of ${r.processes} processes readable. These are screening rules over a short window, not proof of a fault.${note}</p>
+    ${r.findings.length ? `<table class="list"><tr><th>Finding</th><th>Process</th><th class="num">PID</th><th>Evidence</th></tr>${r.findings.map((f) => `
+      <tr><td><span class="sev ${esc(f.severity)}"></span>${esc(f.title)}</td><td>${esc(f.process)}</td><td class="num addr">${esc(f.pid)}</td><td class="muted">${esc(f.detail)}</td></tr>`).join("")}</table>` : "<p>Nothing crossed the thresholds.</p>"}`;
   const max = Math.max(...r.applications.map((a) => a.private)) || 1;
   $("#apps").hidden = false;
-  $("#table").innerHTML = `<table class="list"><tr><th>Application</th><th>Processes</th><th>Private MB</th><th></th><th>Working set MB</th><th>CPU %</th><th>Faults/s</th></tr>${r.applications.slice(0, 25).map((a) => `
-    <tr><td>${esc(a.name)}</td><td>${a.count}</td><td>${Math.round(a.private / 1048576)}</td>
-    <td style="width:22%"><div class="bar" style="width:${(a.private / max) * 100}%"></div></td>
-    <td>${Math.round(a.rss / 1048576)}</td><td>${a.cpu.toFixed(1)}</td><td>${Math.round(a.faults)}</td></tr>`).join("")}</table>`;
+  $("#table").innerHTML = `<table class="list"><tr><th>Application</th><th class="num">Processes</th><th class="num">Private MB</th><th class="meter"></th><th class="num">Working set MB</th><th class="num">CPU %</th><th class="num">Faults/s</th></tr>${r.applications.slice(0, 25).map((a) => `
+    <tr><td>${esc(a.name)}</td><td class="num">${a.count}</td><td class="num">${Math.round(a.private / 1048576)}</td>
+    <td class="meter"><i style="width:${(a.private / max) * 100}%"></i></td>
+    <td class="num">${Math.round(a.rss / 1048576)}</td><td class="num">${a.cpu.toFixed(1)}</td><td class="num">${Math.round(a.faults)}</td></tr>`).join("")}</table>`;
 }
 
 $("#file").onchange = async () => {

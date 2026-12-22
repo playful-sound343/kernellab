@@ -7,54 +7,63 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>KernelLab</h1>
-  <p>Operating-system algorithms you can watch, including a heap and a pager running on real memory.</p>
-  <a href="/processes">Process report</a>
-  <a href="/docs">API docs</a>
+<header class="top">
+  <a class="brand" href="/">KernelLab</a>
+  <nav class="links" aria-label="Pages">
+    <a href="/" aria-current="page">Algorithm lab</a>
+    <a href="/processes">Process report</a>
+    <a href="/docs">API</a>
+  </nav>
 </header>
-<div class="layout">
-  <nav id="modules" aria-label="Modules"></nav>
+<div class="shell">
+  <nav class="side" id="modules" aria-label="Modules"></nav>
   <main>
-    <section>
-      <div class="controls">
+    <div class="page">
+      <h1 id="title"></h1>
+      <p id="blurb"></p>
+    </div>
+
+    <section class="first">
+      <div class="bar-row">
         <div id="algorithms" class="tabs" role="group" aria-label="Algorithm"></div>
-        <button id="run">Run</button>
-        <button id="run-all" class="secondary">Compare all</button>
+        <button id="run" class="btn primary">Run</button>
+        <button id="run-all" class="btn">Compare all</button>
       </div>
       <details>
-        <summary>Edit workload (JSON)</summary>
+        <summary>Edit workload</summary>
         <textarea id="params" spellcheck="false" aria-label="Workload JSON"></textarea>
       </details>
       <p id="error" class="error" role="alert"></p>
     </section>
 
     <section id="result" hidden>
-      <h2 id="result-title"></h2>
-      <div id="metrics" class="cards"></div>
+      <div class="result-head"><h2 id="result-title"></h2><span id="result-run"></span></div>
+      <div id="metrics" class="stats"></div>
       <div id="visual" class="visual"></div>
       <details><summary>Raw details and event trace</summary><pre id="details"></pre></details>
     </section>
 
     <section id="compare" hidden>
-      <div class="section-head"><h2>Ranking on this workload</h2><label>Metric <select id="metric"></select></label></div>
+      <div class="section-head"><h2>Ranking on this workload</h2><label class="muted">Metric <select id="metric"></select></label></div>
       <div id="ranking"></div>
     </section>
 
     <section id="your-machine" hidden>
-      <h2>Check the processes on your own Windows PC</h2>
-      <p>A website cannot read your computer's processes, so a small program records them and this site reads the file in your browser. Nothing is uploaded.</p>
-      <p><a class="cta" href="/processes">Capture and analyze my processes</a></p>
+      <div class="callout">
+        <h2>Your own Windows PC</h2>
+        <p>A website cannot read your processes, so a small program records them and this site reads the file in your browser. Nothing is uploaded.</p>
+        <a href="/processes">Open the process report</a>
+      </div>
     </section>
 
     <section id="machine" hidden>
-      <div class="section-head"><h2>Processes on this machine</h2><button id="capture">Capture now</button></div>
+      <div class="section-head"><h2>Processes on this machine</h2><button id="capture" class="btn">Capture now</button></div>
       <div id="processes" class="muted">No snapshot yet.</div>
     </section>
 
     <section>
       <h2>Recent runs</h2>
-      <div id="history" class="muted">Loading…</div>
+      <div id="history" class="muted">Loading</div>
     </section>
   </main>
 </div>
