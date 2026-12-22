@@ -3,32 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>KernelLab: Windows process report</title>
+  <title>Process report | KernelLab</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>Windows process report</h1>
-  <p>Find the processes that keep growing in memory, use the CPU or page-fault heavily.</p>
-  <a href="/">Algorithm lab</a>
+<header class="top">
+  <a class="brand" href="/">KernelLab</a>
+  <nav class="links" aria-label="Pages">
+    <a href="/">Algorithm lab</a>
+    <a href="/processes" aria-current="page">Process report</a>
+    <a href="/docs">API</a>
+  </nav>
 </header>
-<div class="report">
-  <section>
-    <h2>1. Record your machine</h2>
-    <p><a href="https://github.com/playful-sound343/kernellab/releases/latest">Download winproc.exe</a>, then run this in PowerShell from the folder you saved it in. It takes one minute.</p>
-    <pre>.\winproc.exe --record 60 --every 5 --out report.json</pre>
-    <p class="muted">The program is not code-signed, so Windows may warn before running it. It reads process names and resource counters only.</p>
-    <h2>2. Open the file</h2>
-    <input type="file" id="file" accept=".json,application/json" aria-label="winproc report">
-    <p class="muted">The file is read in your browser and is not uploaded.</p>
-    <p id="error" class="error" role="alert"></p>
-  </section>
+<main class="report">
+  <div class="page">
+    <h1>Process report</h1>
+    <p>Record your Windows machine for a minute, then see which processes keep growing in memory, use the CPU or page-fault heavily.</p>
+  </div>
+
+  <ol class="steps">
+    <li>
+      <div>
+        <h2>Record</h2>
+        <p><a href="https://github.com/playful-sound343/kernellab/releases/latest">Download winproc.exe</a> and run this in PowerShell from the folder you saved it in.</p>
+        <pre>.\winproc.exe --record 60 --every 5 --out report.json</pre>
+        <p class="muted">It is not code-signed, so Windows may warn before running it. It reads process names and resource counters only.</p>
+      </div>
+    </li>
+    <li>
+      <div>
+        <h2>Open the file</h2>
+        <p>It is read in your browser and never uploaded.</p>
+        <input class="pick" type="file" id="file" accept=".json,application/json" aria-label="winproc report">
+        <p id="error" class="error" role="alert"></p>
+      </div>
+    </li>
+  </ol>
+
   <section id="findings" hidden></section>
   <section id="apps" hidden>
-    <div class="section-head"><h2>Applications, by private memory</h2><button id="csv">Download CSV</button></div>
-    <div id="table" class="visual"></div>
+    <div class="section-head"><h2>Applications by private memory</h2><button id="csv" class="btn">Download CSV</button></div>
+    <div id="table"></div>
   </section>
-</div>
+</main>
 <script src="/static/analyze.js"></script>
 <script src="/static/processes.js"></script>
 </body>
